@@ -14,12 +14,27 @@ let package = Package(
     products: [
         .library(name: "Markdown", targets: ["Markdown"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/rule-codes/cardinal", branch: "main"),
+        .package(url: "https://github.com/rule-codes/commonmark", branch: "main"),
+        .package(url: "https://github.com/rule-codes/whatwg-html", branch: "main"),
+    ],
     targets: [
-        .target(name: "Markdown"),
+        .target(
+            name: "Markdown",
+            dependencies: [
+                .product(name: "Cardinal", package: "cardinal"),
+                .product(name: "CommonMark", package: "commonmark"),
+                .product(name: "WHATWG HTML", package: "whatwg-html"),
+                .product(name: "WHATWG HTML Tokenizer", package: "whatwg-html"),
+            ]
+        ),
         .testTarget(
             name: "Markdown Tests",
             dependencies: [
-                .target(name: "Markdown")
+                .target(name: "Markdown"),
+                .product(name: "Cardinal", package: "cardinal"),
+                .product(name: "CommonMark", package: "commonmark"),
             ]
         ),
     ],

@@ -1,0 +1,7 @@
+extension Markdown.Reader.Frame {
+    enum Kind {
+        case strong
+        case emphasis
+        case link(String)
+    }
+}
