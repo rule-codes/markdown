@@ -35,6 +35,7 @@ let package = Package(
                 .target(name: "Markdown"),
                 .product(name: "Cardinal", package: "cardinal"),
                 .product(name: "CommonMark", package: "commonmark"),
+                .product(name: "CommonMark Test Support", package: "commonmark"),
             ]
         ),
     ],

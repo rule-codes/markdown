@@ -14,7 +14,11 @@ extension CommonMark.Document {
 
 extension CommonMark.Document {
     public var markdown: String {
-        var writer = Markdown.Writer(nodes: nodes)
+        markdown(style: .init())
+    }
+
+    public func markdown(style: Markdown.Style) -> String {
+        var writer = Markdown.Writer(nodes: nodes, style: style)
         writer.blocks(0..<nodes.count, isTight: false)
         return writer.result
     }
