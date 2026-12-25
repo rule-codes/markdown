@@ -267,11 +267,7 @@ extension Markdown.Writer {
         }
     }
 
-    public static func longestRun(in text: String) -> Int {
-        longest(of: "`", in: text)
-    }
-
-    static func longest(of mark: Character, in text: String) -> Int {
+    public static func longest(of mark: Character, in text: String) -> Int {
         var longest = 0
         var run = 0
         for character in text {
@@ -540,7 +536,7 @@ extension Markdown.Writer {
     }
 
     mutating func span(_ code: String) {
-        let ticks = Self.longestRun(in: code) + 1
+        let ticks = Self.longest(of: "`", in: code) + 1
         let isBlank = code.allSatisfy { $0 == " " }
         let pad = code.hasPrefix("`") || code.hasSuffix("`") || (!isBlank && code.hasPrefix(" ") && code.hasSuffix(" "))
         put("`", count: ticks)
