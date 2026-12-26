@@ -1,4 +1,4 @@
-import Cardinal
+public import Cardinal
 import CommonMark
 
 extension Markdown {
@@ -240,7 +240,7 @@ extension Markdown.Writer {
         var mark = Markdown.Style.Fence.backtick
         if case .fenced(let preferred) = style.code { mark = preferred }
         if info?.contains("`") == true { mark = .tilde }
-        let fence = max(3, Self.longest(of: mark.character, in: text) + 1)
+        let fence = max(3, Int(clamping: Self.longest(of: mark.character, in: text)) + 1)
         begin()
         put(mark.character, count: fence)
         self.info(info ?? "", after: mark.character)
@@ -267,14 +267,14 @@ extension Markdown.Writer {
         }
     }
 
-    public static func longest(of mark: Character, in text: String) -> Int {
+    public static func longest(of mark: Character, in text: String) -> Cardinal {
         var longest = 0
         var run = 0
         for character in text {
             run = character == mark ? run + 1 : 0
             longest = max(longest, run)
         }
-        return longest
+        return Cardinal(UInt(longest))
     }
 
     mutating func quote(_ range: Range<Int>) {
@@ -536,7 +536,7 @@ extension Markdown.Writer {
     }
 
     mutating func span(_ code: String) {
-        let ticks = Self.longest(of: "`", in: code) + 1
+        let ticks = Int(clamping: Self.longest(of: "`", in: code)) + 1
         let isBlank = code.allSatisfy { $0 == " " }
         let pad = code.hasPrefix("`") || code.hasSuffix("`") || (!isBlank && code.hasPrefix(" ") && code.hasSuffix(" "))
         put("`", count: ticks)
