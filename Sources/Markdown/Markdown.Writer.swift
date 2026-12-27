@@ -572,3 +572,5 @@ extension Markdown.Writer {
         put(")")
     }
 }
+
+extension Markdown.Writer: Sendable, Hashable {}
