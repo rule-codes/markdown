@@ -64,6 +64,26 @@ extension CommonMark.Document {
             .thematicBreak,
             .code(.init(info: "swift", text: "let a = 1\n```\n")),
             .code(.init(info: nil, text: "plain\n")),
+            .code(.init(info: "a\\*b &amp; &#35; c&d", text: "info\n")),
+            .list(
+                .init(
+                    kind: .bullet,
+                    isTight: true,
+                    items: [
+                        .init(
+                            blocks: [
+                                .list(
+                                    .init(
+                                        kind: .bullet,
+                                        isTight: true,
+                                        items: [.init(blocks: [.list(.init(kind: .bullet, isTight: true, items: [.init(blocks: [])]))])]
+                                    )
+                                )
+                            ]
+                        )
+                    ]
+                )
+            ),
             .html("<div>\nraw\n</div>"),
             .quote([.paragraph([.text("quoted")]), .quote([.paragraph([.text("deeper")])])]),
             .list(

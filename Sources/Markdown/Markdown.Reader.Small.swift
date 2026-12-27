@@ -16,11 +16,6 @@ extension Markdown.Reader.Small {
 
     var isEmpty: Bool { count == 0 }
 
-    var last: Element? {
-        let end = count
-        return end == 0 ? nil : self[end - 1]
-    }
-
     subscript(index: Int) -> Element {
         get { isSpilled ? heap[index] : inline[index] }
         set {
