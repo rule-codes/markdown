@@ -1,9 +1,8 @@
 extension Markdown.Reader {
     struct Small<Element> {
-        var inline: InlineArray<8, Element>
-        var heap: [Element] = []
-        var isSpilled = false
-        var stored = 0
+        private var inline: InlineArray<8, Element>
+        private var stored: UInt8 = 0
+        private var heap: [Element] = []
 
         init(repeating filler: Element) {
             self.inline = InlineArray(repeating: filler)
@@ -12,59 +11,61 @@ extension Markdown.Reader {
 }
 
 extension Markdown.Reader.Small {
-    var count: Int { isSpilled ? heap.count : stored }
+    var count: Int { Int(stored) &+ heap.count }
 
-    var isEmpty: Bool { count == 0 }
-
-    subscript(index: Int) -> Element {
-        get { isSpilled ? heap[index] : inline[index] }
+    subscript(index: Int) -> Element? {
+        get {
+            if index >= 0, index < Int(stored), index < inline.count { return inline[index] }
+            let index = index &- inline.count
+            return index >= 0 && index < heap.count ? heap[index] : nil
+        }
         set {
-            if isSpilled {
-                heap[index] = newValue
-            } else {
+            guard let newValue else { return }
+            let position = index &- inline.count
+            if index >= 0, index < inline.count {
                 inline[index] = newValue
+            } else if position >= 0, position < heap.count {
+                heap[position] = newValue
             }
         }
     }
 
+    var last: Element? {
+        get { self[count &- 1] }
+        set { self[count &- 1] = newValue }
+    }
+
+    func last(where matches: (Element) -> Bool) -> Element? {
+        for index in stride(from: count &- 1, through: 0, by: -1) {
+            if let element = self[index], matches(element) { return element }
+        }
+        return nil
+    }
+
     mutating func append(_ element: Element) {
-        if isSpilled {
-            heap.append(element)
-            return
-        }
-        if stored < inline.count {
-            inline[stored] = element
-            stored += 1
-            return
-        }
-        heap.reserveCapacity(2 * inline.count + 1)
-        for index in 0..<stored {
-            heap.append(inline[index])
-        }
-        heap.append(element)
-        isSpilled = true
+        let index = Int(stored)
+        guard index < inline.count else { return heap.append(element) }
+        inline[index] = element
+        stored &+= 1
     }
 
     @discardableResult
-    mutating func removeLast() -> Element {
-        if isSpilled {
-            return heap.removeLast()
-        }
-        stored -= 1
-        return inline[stored]
+    mutating func popLast() -> Element? {
+        if let element = heap.popLast() { return element }
+        let last = last
+        if stored > 0 { stored -= 1 }
+        return last
     }
 
     mutating func truncate(to end: Int) {
-        if isSpilled {
-            heap.removeSubrange(end...)
-        } else {
-            stored = end
-        }
+        while count > end { popLast() }
     }
-}
 
-extension Markdown.Reader.Small {
-    var endIndex: Int { count }
-
-    var indices: Range<Int> { 0..<count }
+    func array() -> [Element] {
+        var array: [Element] = []
+        array.reserveCapacity(count)
+        for index in inline.indices where index < Int(stored) { array.append(inline[index]) }
+        array.append(contentsOf: heap)
+        return array
+    }
 }

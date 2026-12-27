@@ -8,14 +8,14 @@ extension CommonMark.Node {
         }
     }
 
-    func end(at index: Int, within upper: Int) -> Int {
+    var end: Int? {
         switch self {
         case .paragraph(let end), .heading(_, let end), .quote(let end), .list(_, _, let end), .item(let end),
             .emphasis(let end), .strong(let end), .link(_, _, let end), .image(_, _, let end):
-            min(max(end, index + 1), upper)
+            end
 
         default:
-            index + 1
+            nil
         }
     }
 }

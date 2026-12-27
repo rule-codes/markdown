@@ -18,8 +18,9 @@ extension CommonMark.Document {
     }
 
     public func markdown(style: Markdown.Style) -> String {
-        var writer = Markdown.Writer(nodes: nodes, style: style)
-        writer.blocks(0..<nodes.count, isTight: false)
+        var writer = Markdown.Writer(style: style)
+        var rest = nodes[...]
+        writer.blocks(&rest, to: nodes.count, isTight: false)
         return writer.result
     }
 }

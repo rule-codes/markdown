@@ -3,9 +3,8 @@ import CommonMark
 
 extension Markdown {
     public struct Writer {
-        let nodes: [CommonMark.Node]
         let style: Markdown.Style
-        var column = 0
+        var column: UInt = 0
         var closed: Character?
         var result = ""
         var lines = 0
@@ -16,8 +15,7 @@ extension Markdown {
         var isSingleLine = false
         var isUnwrapped = false
 
-        init(nodes: [CommonMark.Node], style: Markdown.Style) {
-            self.nodes = nodes
+        init(style: Markdown.Style) {
             self.style = style
         }
     }
@@ -27,19 +25,16 @@ extension Markdown.Writer {
     mutating func begin() {
         if lines > 0 { result.append("\n") }
         lines += 1
-        column = first.count
+        column = UInt(first.count)
         closed = nil
         isFresh = true
     }
 
     mutating func end() {
         if isFresh {
-            var length = first.utf8.count
-            for byte in first.utf8.reversed() {
-                guard length > kept, byte == UInt8(ascii: " ") else { break }
-                length -= 1
-            }
-            result.append(contentsOf: first.prefix(length))
+            var line = first.utf8[...]
+            while line.count > kept, line.last == UInt8(ascii: " ") { _ = line.popLast() }
+            result.append(contentsOf: Substring(line))
             isFresh = false
         }
         first = rest
@@ -65,7 +60,7 @@ extension Markdown.Writer {
             result.append(first)
             isFresh = false
         }
-        column += 1
+        column &+= 1
         closed = nil
         result.append(character)
     }
@@ -80,12 +75,12 @@ extension Markdown.Writer {
             result.append(first)
             isFresh = false
         }
-        column += text.count
+        column &+= UInt(text.count)
         closed = nil
         result.append(text)
     }
 
-    mutating func put(_ character: Character, count: Int) {
+    mutating func put(_ character: Character, count: UInt) {
         for _ in 0..<count { put(character) }
     }
 
@@ -102,27 +97,26 @@ extension Markdown.Writer {
 }
 
 extension Markdown.Writer {
-    mutating func blocks(_ range: Range<Int>, isTight: Bool) {
+    mutating func blocks(_ rest: inout ArraySlice<CommonMark.Node>, to limit: Int, isTight: Bool) {
         let start = lines
         var previous: CommonMark.Block.List.Kind?
         var flip = false
         var sibling: CommonMark.Node?
-        var index = range.lowerBound
-        while index < range.upperBound {
-            let end = nodes[index].end(at: index, within: range.upperBound)
-            defer { index = end }
-            guard nodes[index].isWritten else { continue }
+        while let branch = Branch(first: rest, to: limit) {
+            _ = rest.popFirst()
+            defer { branch.leave(&rest) }
+            guard branch.node.isWritten else { continue }
             if lines > start, !isTight { blank() }
-            if case .list(let kind, let isTight, _) = nodes[index] {
+            if case .list(let kind, let isTight, _) = branch.node {
                 flip = previous.map { Self.sameFamily($0, kind) && !flip } ?? false
                 previous = kind
-                list(kind, isTight: isTight, (index + 1)..<end, alternate: flip)
+                list(kind, isTight: isTight, &rest, to: branch.end, alternate: flip)
             } else {
                 previous = nil
                 flip = false
-                block(index, end, after: sibling, isTight: isTight)
+                block(branch, &rest, after: sibling, isTight: isTight)
             }
-            sibling = nodes[index]
+            sibling = branch.node
         }
     }
 
@@ -133,8 +127,12 @@ extension Markdown.Writer {
         }
     }
 
-    mutating func block(_ index: Int, _ end: Int, after sibling: CommonMark.Node?, isTight: Bool) {
-        let inner = (index + 1)..<end
+    mutating func block(
+        _ branch: Branch,
+        _ rest: inout ArraySlice<CommonMark.Node>,
+        after sibling: CommonMark.Node?,
+        isTight: Bool
+    ) {
         var continues = false
         if isTight {
             switch sibling {
@@ -142,18 +140,18 @@ extension Markdown.Writer {
             default: break
             }
         }
-        switch nodes[index] {
+        switch branch.node {
         case .paragraph:
             begin()
-            inlines(inner, opens: true, closes: true)
-            self.end()
+            inlines(&rest, to: branch.end, opens: true, closes: true)
+            end()
 
         case .heading(let heading, _):
-            var level = 1
-            for candidate in 2...6 where Cardinal(UInt(candidate)) <= heading {
+            var level: UInt = 1
+            for candidate: UInt in 2...6 where Cardinal(candidate) <= heading {
                 level = candidate
             }
-            self.heading(level, inner, continues: continues)
+            self.heading(level, &rest, to: branch.end, continues: continues)
 
         case .thematicBreak:
             thematicBreak(continues: continues)
@@ -171,38 +169,36 @@ extension Markdown.Writer {
         case .html(let html):
             put(lines: html)
 
-        case .quote:
-            quote(inner)
-
         default:
-            break
+            quote(&rest, to: branch.end)
         }
     }
 
-    mutating func heading(_ level: Int, _ range: Range<Int>, continues: Bool) {
+    mutating func heading(_ level: UInt, _ rest: inout ArraySlice<CommonMark.Node>, to limit: Int, continues: Bool) {
+        let nodes = rest.prefix(max(limit &- rest.startIndex, 0))
         var breaks = false
-        for index in range {
-            switch nodes[index] {
+        for node in nodes {
+            switch node {
             case .softBreak, .lineBreak: breaks = true
             default: break
             }
         }
         begin()
-        if level <= 2, !range.isEmpty, breaks || (style.heading == .setext && !continues) {
+        if level <= 2, !nodes.isEmpty, breaks || (style.heading == .setext && !continues) {
             isUnwrapped = true
-            inlines(range, opens: true, closes: true)
+            inlines(&rest, to: limit, opens: true, closes: true)
             isUnwrapped = false
-            self.end()
+            end()
             begin()
             put(level == 1 ? "=" : "-", count: 3)
         } else {
             put("#", count: level)
             put(" ")
             isSingleLine = true
-            inlines(range, opens: true, closes: true)
+            inlines(&rest, to: limit, opens: true, closes: true)
             isSingleLine = false
         }
-        self.end()
+        end()
     }
 
     mutating func thematicBreak(continues: Bool) {
@@ -214,12 +210,12 @@ extension Markdown.Writer {
             if !first.contains(candidate) { break }
         }
         put(character, count: 3)
-        self.end()
+        end()
     }
 
     static func canIndent(_ text: String) -> Bool {
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        if lines.last?.isEmpty == true { lines.removeLast() }
+        if lines.last?.isEmpty == true { _ = lines.popLast() }
         func isBlank(_ line: Substring) -> Bool { line.allSatisfy { $0 == " " || $0 == "\t" } }
         guard let top = lines.first, let bottom = lines.last else { return false }
         return !isBlank(top) && !isBlank(bottom) && lines.allSatisfy { !isBlank($0) || $0.isEmpty }
@@ -240,7 +236,7 @@ extension Markdown.Writer {
         var mark = Markdown.Style.Fence.backtick
         if case .fenced(let preferred) = style.code { mark = preferred }
         if info?.contains("`") == true { mark = .tilde }
-        let fence = max(3, Int(clamping: Self.longest(of: mark.character, in: text)) + 1)
+        let fence = max(3, Self.run(of: mark.character, in: text) &+ 1)
         begin()
         put(mark.character, count: fence)
         self.info(info ?? "", after: mark.character)
@@ -248,7 +244,6 @@ extension Markdown.Writer {
         put(lines: text)
         begin()
         put(mark.character, count: fence)
-        end()
     }
 
     mutating func info(_ info: String, after mark: Character) {
@@ -268,39 +263,52 @@ extension Markdown.Writer {
     }
 
     public static func longest(of mark: Character, in text: String) -> Cardinal {
-        var longest = 0
-        var run = 0
-        for character in text {
-            run = character == mark ? run + 1 : 0
-            longest = max(longest, run)
-        }
-        return Cardinal(UInt(longest))
+        Cardinal(run(of: mark, in: text))
     }
 
-    mutating func quote(_ range: Range<Int>) {
+    private static func run(of mark: Character, in text: String) -> UInt {
+        var longest: UInt = 0
+        var run: UInt = 0
+        for character in text {
+            run = character == mark ? run &+ 1 : 0
+            longest = max(longest, run)
+        }
+        return longest
+    }
+
+    mutating func quote(_ nodes: inout ArraySlice<CommonMark.Node>, to end: Int) {
         let start = lines
         first.append("> ")
         rest.append("> ")
-        blocks(range, isTight: false)
+        blocks(&nodes, to: end, isTight: false)
         if lines == start { blank() }
-        rest.removeLast(2)
+        outdent(2)
+    }
+
+    private mutating func outdent(_ width: UInt) {
+        for _ in 0..<width { _ = rest.popLast() }
         first = rest
     }
 
-    mutating func list(_ kind: CommonMark.Block.List.Kind, isTight: Bool, _ range: Range<Int>, alternate: Bool) {
+    mutating func list(
+        _ kind: CommonMark.Block.List.Kind,
+        isTight: Bool,
+        _ rest: inout ArraySlice<CommonMark.Node>,
+        to limit: Int,
+        alternate: Bool
+    ) {
         let start = lines
         var number = 0
         if case .ordered(let start) = kind { number = start }
-        var index = range.lowerBound
-        while index < range.upperBound {
-            let end = nodes[index].end(at: index, within: range.upperBound)
+        while let branch = Branch(first: rest, to: limit) {
+            if case .item = branch.node { _ = rest.popFirst() }
             if lines > start, !isTight { blank() }
             var marker: String
             switch kind {
             case .bullet:
                 var bullet = style.bullet
                 if alternate { bullet = bullet == .hyphen ? .asterisk : .hyphen }
-                if index + 1 >= end, wouldBreak(bullet.character) {
+                if branch.end == rest.startIndex, wouldBreak(bullet.character) {
                     bullet = bullet == .hyphen ? .asterisk : .hyphen
                 }
                 marker = String(bullet.character)
@@ -311,68 +319,64 @@ extension Markdown.Writer {
                 marker = "\(number)"
                 marker.append(delimiter.character)
             }
-            if case .item = nodes[index] {
-                item(marker, (index + 1)..<end, isTight: isTight)
-            } else {
-                item(marker, index..<end, isTight: isTight)
-            }
-            if style.numbering == .counting { number += 1 }
-            index = end
+            item(marker, &rest, to: branch.end, isTight: isTight)
+            if style.numbering == .counting, number < Self.largest { number += 1 }
         }
     }
 
+    static let largest = 999_999_999
+
     func wouldBreak(_ mark: Character) -> Bool {
-        first.count { $0 == mark } >= 2
+        first.count { $0 == mark } > 1
     }
 
-    mutating func item(_ marker: String, _ range: Range<Int>, isTight: Bool) {
+    mutating func item(_ marker: String, _ nodes: inout ArraySlice<CommonMark.Node>, to end: Int, isTight: Bool) {
         let start = lines
-        let width = marker.utf8.count + 1
+        let width = UInt(marker.utf8.count) &+ 1
         first.append(marker)
-        let bare = first.utf8.count
         first.append(" ")
         kept = first.utf8.count
         for _ in 0..<width { rest.append(" ") }
-        blocks(range, isTight: isTight)
+        blocks(&nodes, to: end, isTight: isTight)
         if lines == start {
-            first.removeLast(first.utf8.count - bare)
-            kept = bare
+            _ = first.popLast()
+            kept = first.utf8.count
             blank()
         }
-        rest.removeLast(width)
-        first = rest
+        outdent(width)
     }
 }
 
 extension Markdown.Writer {
     mutating func inlines(
-        _ range: Range<Int>,
+        _ rest: inout ArraySlice<CommonMark.Node>,
+        to limit: Int,
         opens: Bool = false,
         closes: Bool = false,
         within enclosure: Enclosure? = nil
     ) {
-        var index = range.lowerBound
-        while index < range.upperBound {
-            let end = nodes[index].end(at: index, within: range.upperBound)
-            let next = end < range.upperBound ? nodes[end] : nil
+        var opens = opens
+        while let branch = Branch(first: rest, to: limit) {
+            _ = rest.popFirst()
+            let next = branch.next(in: rest, to: limit)
             var isLast = closes && next == nil
             if case .softBreak = next { isLast = true }
             if case .lineBreak = next { isLast = true }
-            inline(index, end, before: next, opens: opens && index == range.lowerBound, closes: isLast, within: enclosure)
-            index = end
+            inline(branch, &rest, before: next, opens: opens, closes: isLast, within: enclosure)
+            branch.leave(&rest)
+            opens = false
         }
     }
 
     mutating func inline(
-        _ index: Int,
-        _ end: Int,
+        _ branch: Branch,
+        _ rest: inout ArraySlice<CommonMark.Node>,
         before next: CommonMark.Node?,
         opens: Bool,
         closes: Bool,
         within enclosure: Enclosure?
     ) {
-        let inner = (index + 1)..<end
-        switch nodes[index] {
+        switch branch.node {
         case .text(let text):
             escaped(text, opens: opens, closes: closes, isFlanked: enclosure != nil, before: next)
 
@@ -380,20 +384,20 @@ extension Markdown.Writer {
             span(code)
 
         case .emphasis:
-            emphasis(style.emphasis, count: 1, inner, before: next, within: enclosure)
+            emphasis(style.emphasis, count: 1, &rest, to: branch.end, before: next, within: enclosure)
 
         case .strong:
-            emphasis(style.strong, count: 2, inner, before: next, within: enclosure)
+            emphasis(style.strong, count: 2, &rest, to: branch.end, before: next, within: enclosure)
 
         case .link(let destination, let title, _):
             put("[")
-            inlines(inner)
+            inlines(&rest, to: branch.end)
             put("]")
             target(destination, title)
 
         case .image(let source, let title, _):
             put("![")
-            inlines(inner)
+            inlines(&rest, to: branch.end)
             put("]")
             target(source, title)
 
@@ -414,8 +418,9 @@ extension Markdown.Writer {
 
     mutating func emphasis(
         _ preferred: Markdown.Style.Emphasis,
-        count: Int,
-        _ range: Range<Int>,
+        count: UInt,
+        _ rest: inout ArraySlice<CommonMark.Node>,
+        to end: Int,
         before next: CommonMark.Node?,
         within enclosure: Enclosure?
     ) {
@@ -430,7 +435,8 @@ extension Markdown.Writer {
         if isBound { character = "*" }
 
         put(character, count: count)
-        inlines(range, opens: true, closes: true, within: Enclosure(character: character, isBound: isBound || enclosure?.isBound == true))
+        let inner = Enclosure(character: character, isBound: isBound || enclosure?.isBound == true)
+        inlines(&rest, to: end, opens: true, closes: true, within: inner)
         put(character, count: count)
         closed = character
     }
@@ -439,16 +445,15 @@ extension Markdown.Writer {
         var digits = isFresh
         var start = isFresh
         var continues = isFresh && !opens
-        var line = text.startIndex
-        var index = text.startIndex
+        var zeros = true
+        var isOne = false
+        var rest = text.makeIterator()
         var leading = opens || isFresh
-        while index < text.endIndex {
-            let character = text[index]
-            let after = text.index(after: index)
+        while let character = rest.next() {
             let isDropped = isFlanked ? character.isWhitespace : character == " " || character == "\t"
             if !isDropped { leading = false }
-            let trailing = closes && text[index...].allSatisfy { isFlanked ? $0.isWhitespace : $0 == " " || $0 == "\t" }
-            if character.isNewline || (isDropped && (leading || trailing)) {
+            let isEdge = isDropped && (leading || (closes && IteratorSequence(rest).allSatisfy { isFlanked ? $0.isWhitespace : $0 == " " || $0 == "\t" }))
+            if isEdge || character.isNewline {
                 for scalar in Self.scalars(of: character) {
                     put("&#")
                     put(String(scalar.value))
@@ -456,16 +461,15 @@ extension Markdown.Writer {
                 }
                 digits = false
                 start = false
-                index = after
                 continue
             }
-            if character == " ", wraps(text, at: index, before: next) {
+            if character == " ", wraps(before: rest, next) {
                 put("\n" as Character)
                 digits = true
                 start = true
                 continues = true
-                line = after
-                index = after
+                zeros = true
+                isOne = false
                 continue
             }
             switch character {
@@ -474,21 +478,22 @@ extension Markdown.Writer {
                 digits = false
 
             case "-", "+", "=":
-                if start, !continues || Self.startsBlock(character, before: text[after...], isWrapped: style.lineLength != nil) { put("\\") }
+                if start, !continues || Self.startsBlock(character, before: rest, isWrapped: style.lineLength != nil) { put("\\") }
                 digits = false
 
             case ".":
-                if digits, !start, !continues || Self.startsList(text[line..<index], before: text[after...], next) {
+                if digits, !start, !continues || (isOne && Self.startsList(before: rest, next)) {
                     put("\\")
                 }
                 digits = false
 
             default:
                 if !character.isNumber { digits = false }
+                isOne = zeros && character == "1"
+                zeros = zeros && character == "0"
             }
             put(character)
             start = false
-            index = after
         }
     }
 
@@ -496,47 +501,50 @@ extension Markdown.Writer {
         Array(character.unicodeScalars)
     }
 
-    static func startsBlock(_ mark: Character, before rest: Substring, isWrapped: Bool) -> Bool {
-        let following = rest.first
+    static func startsBlock(_ mark: Character, before rest: String.Iterator, isWrapped: Bool) -> Bool {
+        var rest = rest
+        var following = rest.next()
         switch mark {
         case "=":
-            let tail = rest.drop { $0 == "=" }
-            return isWrapped ? tail.first?.isWhitespace != false : tail.allSatisfy(\.isWhitespace)
+            while following == "=" { following = rest.next() }
+            return following?.isWhitespace != false && (isWrapped || IteratorSequence(rest).allSatisfy(\.isWhitespace))
 
         case "-": return following == nil || following == "-" || following?.isWhitespace == true
         default: return following == nil || following?.isWhitespace == true
         }
     }
 
-    static func startsList(_ number: Substring, before rest: Substring, _ next: CommonMark.Node?) -> Bool {
-        guard number.drop(while: { $0 == "0" }) == "1" else { return false }
-        if let following = rest.first, !following.isWhitespace { return false }
-        if !rest.allSatisfy(\.isWhitespace) { return true }
+    static func startsList(before rest: String.Iterator, _ next: CommonMark.Node?) -> Bool {
+        var rest = rest
+        if let following = rest.next(), !following.isWhitespace { return false }
+        if !IteratorSequence(rest).allSatisfy(\.isWhitespace) { return true }
         switch next {
         case nil, .softBreak, .lineBreak: return false
         default: return true
         }
     }
 
-    func wraps(_ text: String, at index: String.Index, before next: CommonMark.Node?) -> Bool {
+    func wraps(before rest: String.Iterator, _ next: CommonMark.Node?) -> Bool {
         guard let limit = style.lineLength, !isSingleLine, !isUnwrapped, !isFresh else { return false }
         guard result.last?.isWhitespace == false else { return false }
-        let rest = text[text.index(after: index)...]
-        var length = 0
-        if let following = rest.first {
-            guard !following.isWhitespace else { return false }
-            length = rest.prefix { !$0.isWhitespace }.count
-        } else {
+        var length: UInt = 0
+        for character in IteratorSequence(rest) {
+            if character.isWhitespace { break }
+            length &+= 1
+        }
+        if length == 0 {
+            var rest = rest
+            guard rest.next() == nil else { return false }
             switch next {
             case .emphasis, .strong, .link, .image, .span: length = 1
             default: return false
             }
         }
-        return Cardinal(UInt(column + 1 + length)) > limit
+        return Cardinal(column &+ 1 &+ length) > limit
     }
 
     mutating func span(_ code: String) {
-        let ticks = Int(clamping: Self.longest(of: "`", in: code)) + 1
+        let ticks = Self.run(of: "`", in: code) &+ 1
         let isBlank = code.allSatisfy { $0 == " " }
         let pad = code.hasPrefix("`") || code.hasSuffix("`") || (!isBlank && code.hasPrefix(" ") && code.hasSuffix(" "))
         put("`", count: ticks)

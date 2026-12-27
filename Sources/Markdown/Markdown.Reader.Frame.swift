@@ -14,11 +14,11 @@ extension Markdown.Reader.Frame {
         if case .link("") = kind { true } else { false }
     }
 
-    var node: CommonMark.Node {
+    func node(end: Int) -> CommonMark.Node {
         switch kind {
-        case .strong: .strong(end: 0)
-        case .emphasis: .emphasis(end: 0)
-        case .link(let destination): .link(destination: destination, title: nil, end: 0)
+        case .strong: .strong(end: end)
+        case .emphasis: .emphasis(end: end)
+        case .link(let destination): .link(destination: destination, title: nil, end: end)
         }
     }
 }
