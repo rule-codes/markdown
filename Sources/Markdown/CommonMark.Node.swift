@@ -7,15 +7,4 @@ extension CommonMark.Node {
         default: false
         }
     }
-
-    var end: Int? {
-        switch self {
-        case .paragraph(let end), .heading(_, let end), .quote(let end), .list(_, _, let end), .item(let end),
-            .emphasis(let end), .strong(let end), .link(_, _, let end), .image(_, _, let end):
-            end
-
-        default:
-            nil
-        }
-    }
 }
