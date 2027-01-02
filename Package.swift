@@ -14,8 +14,12 @@ let package = Package(
     products: [
         .library(name: "Markdown", targets: ["Markdown"])
     ],
+    traits: [
+        .trait(name: "Coder", description: "CommonMark documents as coder's Textual, which states their text for every format")
+    ],
     dependencies: [
         .package(url: "https://github.com/rule-codes/cardinal", branch: "main"),
+        .package(url: "https://github.com/rule-codes/coder", branch: "main"),
         .package(url: "https://github.com/rule-codes/commonmark", branch: "main"),
         .package(url: "https://github.com/rule-codes/whatwg-html", branch: "main"),
     ],
@@ -27,6 +31,7 @@ let package = Package(
                 .product(name: "CommonMark", package: "commonmark"),
                 .product(name: "WHATWG HTML", package: "whatwg-html"),
                 .product(name: "WHATWG HTML Tokenizer", package: "whatwg-html"),
+                .product(name: "Coder", package: "coder", condition: .when(traits: ["Coder"])),
             ]
         ),
         .testTarget(
@@ -36,6 +41,7 @@ let package = Package(
                 .product(name: "Cardinal", package: "cardinal"),
                 .product(name: "CommonMark", package: "commonmark"),
                 .product(name: "CommonMark Test Support", package: "commonmark"),
+                .product(name: "Coder", package: "coder", condition: .when(traits: ["Coder"])),
             ]
         ),
     ],
